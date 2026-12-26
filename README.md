@@ -1,5 +1,9 @@
 # Sahi Pick — pick the better one
 
+[![CI](https://github.com/Rajeev-72/sahi-pick-ml/actions/workflows/ci.yml/badge.svg)](https://github.com/Rajeev-72/sahi-pick-ml/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-1b844b?style=flat&logo=vercel&logoColor=white)](https://sahi-pick-ml-ml.vercel.app/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 India-first food label reader. Static site, no build step. Open `index.html`, or serve the folder
 (camera scanning needs https or localhost).
 
