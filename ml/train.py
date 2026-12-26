@@ -20,6 +20,7 @@ ROOT_DIR = ML_DIR.parent
 
 SEED = 42
 src = sys.argv[1]
+use_ingredients = '--with-ingredients' in sys.argv[2:]
 df = pd.read_parquet(src)
 df['cats'] = df.categories_tags.apply(lambda a: list(a) if a is not None and len(a) else [])
 catstr = df.cats.apply(lambda c: ' '.join(c))
@@ -62,6 +63,7 @@ h = h.dropna(subset=['energy_kcal', 'fat', 'saturated_fat', 'sugars', 'proteins'
 h['carbohydrates'] = h['carbohydrates'].fillna(h['sugars'])
 Xh, yh = nutrient_frame(h), h.nutriscore_score.astype(float)
 Xtr, Xte, ytr, yte = train_test_split(Xh, yh, test_size=0.2, random_state=SEED)
+health_test_idx = Xte.index
 reg = GradientBoostingRegressor(n_estimators=120, max_depth=4, learning_rate=0.1, subsample=0.8, random_state=SEED)
 reg.fit(Xtr, ytr)
 pred = reg.predict(Xte)
@@ -113,6 +115,7 @@ def nova_frame(d):
 
 Xn, yn = nova_frame(n), n.nova
 Xtr, Xte, ytr, yte = train_test_split(Xn, yn, test_size=0.2, random_state=SEED, stratify=yn)
+nova_test_idx = Xte.index
 clf = GradientBoostingClassifier(n_estimators=80, max_depth=3, learning_rate=0.15, subsample=0.8, random_state=SEED)
 clf.fit(Xtr, ytr)
 pn = clf.predict(Xte)
@@ -135,17 +138,45 @@ out['nova'] = {
 }
 out['meta'] = {'top_categories': TOP}
 
-# Parity fixture: lets tests/ml-parity.js prove the JS port gives the same answers as scikit-learn
+# Parity fixture: sample from held-out test splits so parity checks aren't only on training rows
 fx = []
-hs = h.sample(120, random_state=1)
+hs = h.loc[health_test_idx].sample(min(120, len(health_test_idx)), random_state=1)
 for i, r in hs.iterrows():
     fx.append({'kind': 'health', 'cats': r.cats, 'nut': {c: (None if pd.isna(r[c]) else float(r[c])) for c in NUT},
                'py': float(reg.predict(nutrient_frame(hs.loc[[i]]))[0])})
-ns = n.sample(120, random_state=1)
+ns = n.loc[nova_test_idx].sample(min(120, len(nova_test_idx)), random_state=1)
 for i, r in ns.iterrows():
     fx.append({'kind': 'nova', 'cats': r.cats, 'nut': {c: (None if pd.isna(r[c]) else float(r[c])) for c in NUT},
                'additives_n': None if pd.isna(r.additives_n) else float(r.additives_n),
                'py': clf.predict_proba(nova_frame(ns.loc[[i]]))[0].tolist()})
+
+# Optional: benchmark adding ingredients_text TF-IDF features (when dataset contains ingredients_text)
+if use_ingredients:
+    if 'ingredients_text' in n.columns:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.linear_model import LogisticRegression
+        from scipy.sparse import hstack, csr_matrix
+        nt = n[n['ingredients_text'].fillna('').str.strip().str.len() > 0].copy()
+        if len(nt) >= 500:
+            Xtab = csr_matrix(nova_frame(nt).values)
+            Xtr_i, Xte_i, ytr_i, yte_i, txt_tr, txt_te = train_test_split(
+                Xtab, nt.nova, nt['ingredients_text'].fillna(''), test_size=0.2, random_state=SEED, stratify=nt.nova
+            )
+            vec = TfidfVectorizer(ngram_range=(1, 2), max_features=3000, min_df=5, sublinear_tf=True)
+            Mtr = hstack([Xtr_i, vec.fit_transform(txt_tr)])
+            Mte = hstack([Xte_i, vec.transform(txt_te)])
+            txt_clf = LogisticRegression(max_iter=1000, random_state=SEED)
+            txt_clf.fit(Mtr, ytr_i)
+            pt = txt_clf.predict(Mte)
+            metrics['nova_with_ingredients_tfidf'] = {
+                'rows_train': int(len(ytr_i)), 'rows_test': int(len(yte_i)),
+                'accuracy': round(float(accuracy_score(yte_i, pt)), 3),
+                'macro_F1': round(float(f1_score(yte_i, pt, average='macro')), 3),
+            }
+        else:
+            print('Skipping --with-ingredients: fewer than 500 rows have ingredients_text.')
+    else:
+        print('Skipping --with-ingredients: column ingredients_text not found in parquet.')
 
 tests_dir = ROOT_DIR / 'tests'
 tests_dir.mkdir(parents=True, exist_ok=True)

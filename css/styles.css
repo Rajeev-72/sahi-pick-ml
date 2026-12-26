@@ -131,16 +131,7 @@ button { cursor: pointer; }
 }
 @media (min-width: 760px) { .hero-art { display: grid; } }
 
-.tile {
-  display: grid; place-items: center; aspect-ratio: 1;
-  border-radius: 24px; font-size: 3rem;
-  box-shadow: var(--shadow);
-}
-.t1 { background: var(--green-soft); }
-.t2 { background: var(--coral-soft); }
-.t3 { background: var(--sun-soft); }
-.t4 { background: var(--sky-soft); }
-.t2, .t3 { transform: translateY(.9rem); }   /* gentle stagger */
+/* hero mock comparison replaces legacy tile grid */
 
 
 /* 4 · Search card -------------------------------------------------------- */
@@ -206,7 +197,6 @@ input:focus { outline: 0; border-color: var(--green); background: #fff; }
 
 
 /* 5 · Results ------------------------------------------------------------ */
-#out { margin-top: 2.2rem; }
 
 .msg {
   display: flex; align-items: center; gap: .8rem;
@@ -238,10 +228,6 @@ input:focus { outline: 0; border-color: var(--green); background: #fff; }
 }
 .m-name  { display: block; font-weight: 600; }
 .m-brand { color: var(--mute); font-size: .88rem; }
-.m-kcal  {
-  padding: .25rem .7rem; border-radius: 999px;
-  background: var(--sun-soft); color: #6d4c00; font-weight: 700; font-size: .9rem; white-space: nowrap;
-}
 
 /* single product */
 .result { display: grid; gap: 1.6rem; align-items: start; }
@@ -617,4 +603,9 @@ footer p { margin: 0 0 .4rem; } .foot-links a { color: var(--green-dark); }
 .ml-grade.g-d { background: #d9731f; } .ml-grade.g-e { background: #c4412a; }
 .ml-grade.nova-1 { background: #1b844b; } .ml-grade.nova-2 { background: #6fa82f; } .ml-grade.nova-3 { background: #b88a00; } .ml-grade.nova-4 { background: #c4412a; }
 .ml-why { margin-top: .6rem; }
+.ml-loading { display: flex; align-items: center; gap: .55rem; margin: .9rem 0 0; font-size: .9rem; }
+.ml-loading .spinner { flex: none; width: 1rem; height: 1rem; border: 2px solid var(--green-soft); border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; }
+.ml-warn { display: flex; gap: .5rem; align-items: flex-start; margin: .7rem 0 0; padding: .6rem .85rem; background: var(--sun-soft); color: #6d4c00; border-radius: var(--radius-sm); font-size: .88rem; }
+.markers { margin-top: .9rem; padding-top: .8rem; border-top: 1px dashed var(--line); }
+.markers-title { margin: 0 0 .5rem; font-size: .82rem; font-weight: 700; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; }
 .ml-card .foot { margin-top: 1rem; }

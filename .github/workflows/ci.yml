@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check JavaScript syntax
+        run: |
+          for f in js/*.js tests/*.js; do
+            node --check "$f"
+          done
+
+      - name: Run core unit tests
+        run: node tests/core.test.js
+
+      - name: Run ML parity tests
+        run: node tests/ml-parity.js
+
+      - name: Check Python training script syntax
+        run: python -m py_compile ml/train.py

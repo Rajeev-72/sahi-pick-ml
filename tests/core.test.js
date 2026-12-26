@@ -6,7 +6,7 @@ const vm = require('vm');
 
 const root = path.join(__dirname, '..');
 
-function createSP() {
+function createSP(extraGlobals = {}) {
   const mem = new Map();
   const localStorage = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -18,15 +18,19 @@ function createSP() {
     window: {},
     console,
     localStorage,
-    document: { querySelector: (sel) => (sel.includes('count') ? badge : null) },
+    setTimeout,
+    clearTimeout,
+    AbortController,
+    document: { querySelector: (sel) => (sel.includes('count') ? badge : null), createElement: () => ({}) },
+    ...extraGlobals,
   };
   ctx.SP = {};
   ctx.window.SP = ctx.SP;
   vm.createContext(ctx);
-  ['js/utils.js', 'js/store.js', 'js/fresh.js', 'js/score.js'].forEach((f) => {
+  ['js/utils.js', 'js/store.js', 'js/fresh.js', 'js/nutriscore.js', 'js/score.js', 'js/ml.js', 'js/api.js'].forEach((f) => {
     vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f });
   });
-  return { SP: ctx.SP, badge };
+  return { SP: ctx.SP, badge, mem };
 }
 
 let passed = 0;
@@ -205,4 +209,100 @@ test('store saves profile and manages basket with badge updates', () => {
   assert.strictEqual(SP.getProfile().set, false);
 });
 
-console.log(`\nALL ${passed} CORE TESTS PASSED`);
+// ---- nutriscore.js ----
+test('calcNutriScore handles plain water, fresh fruit, protein cap, and sweeteners', () => {
+  const water = {
+    categories_tags: ['en:mineral-waters'],
+    nutriments: { 'energy-kcal_100g': 0, fat_100g: 0, 'saturated-fat_100g': 0, sugars_100g: 0, proteins_100g: 0, sodium_100g: 0 },
+  };
+  const nw = SP.calcNutriScore(water);
+  assert.strictEqual(nw.grade, 'A');
+  assert.strictEqual(nw.isPlainWater, true);
+
+  const apple = SP.getFresh('fresh-apple');
+  const na = SP.calcNutriScore(apple);
+  assert.strictEqual(na.grade, 'A');
+  assert.strictEqual(na.missingFvl, false);
+
+  const biscuit = {
+    categories_tags: ['en:biscuits'],
+    nutriments: { 'energy-kcal_100g': 480, fat_100g: 20, 'saturated-fat_100g': 10, sugars_100g: 30, proteins_100g: 7, fiber_100g: 2, sodium_100g: 0.35 },
+  };
+  const nb = SP.calcNutriScore(biscuit);
+  assert.ok(nb.nPts >= 11);
+  assert.strictEqual(nb.proteinCapped, true);
+  assert.strictEqual(nb.missingFvl, true);
+  assert.ok(['D', 'E'].includes(nb.grade));
+
+  const dietSoda = {
+    categories_tags: ['en:sodas'],
+    ingredients_text: 'Carbonated water, acidity regulator, aspartame, acesulfame K',
+    nutriments: { 'energy-kcal_100g': 1, fat_100g: 0, 'saturated-fat_100g': 0, sugars_100g: 0, proteins_100g: 0, fiber_100g: 0, sodium_100g: 0.01 },
+  };
+  const ns = SP.calcNutriScore(dietSoda);
+  assert.strictEqual(ns.hasNns, true);
+  assert.strictEqual(ns.points, 4);
+  assert.strictEqual(ns.grade, 'C');
+});
+
+// ---- ml.js: ingredient processing markers ----
+test('analyzeIngredients detects Indian INS codes and ultra-processed markers', () => {
+  const clean = SP.analyzeIngredients({ ingredients_text: 'Whole wheat flour (100%)' });
+  assert.strictEqual(clean.hasText, true);
+  assert.strictEqual(clean.markers.length, 0);
+
+  const upf = SP.analyzeIngredients({
+    ingredients_text: 'Refined wheat flour, palm oil, maltodextrin, emulsifier (INS 322), INS 471, artificial flavour, sucralose',
+  });
+  assert.ok(upf.markers.includes('Emulsifiers'));
+  assert.ok(upf.markers.includes('Maltodextrin / modified starch'));
+  assert.ok(upf.markers.includes('Artificial colours / flavours'));
+  assert.ok(upf.markers.includes('Non-nutritive sweeteners'));
+  assert.ok(upf.insCodes.includes('INS 322') && upf.insCodes.includes('INS 471'));
+  assert.strictEqual(upf.hasNns, true);
+});
+
+// ---- api.js: retry/backoff + TTL cache ----
+const asyncTests = [];
+const asyncTest = (name, fn) => asyncTests.push([name, fn]);
+
+asyncTest('api retries on transient 429 and caches barcode lookup', async () => {
+  let calls = 0;
+  const fakeFetch = async () => {
+    calls++;
+    if (calls === 1) return { ok: false, status: 429 };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 1,
+        product: { code: '8901234567890', product_name: 'Test Oats', nutriments: { 'energy-kcal_100g': 370 } },
+      }),
+    };
+  };
+  const { SP: apiSP, mem: apiMem } = createSP({ fetch: fakeFetch });
+  const p1 = await apiSP.findByBarcode('8901234567890');
+  assert.strictEqual(p1.product_name, 'Test Oats');
+  assert.strictEqual(calls, 2);
+
+  // Second lookup must hit memory cache without calling fetch again
+  const p2 = await apiSP.findByBarcode('8901234567890');
+  assert.strictEqual(p2.product_name, 'Test Oats');
+  assert.strictEqual(calls, 2);
+
+  // Verify product was persisted to localStorage TTL cache and sanitized
+  assert.ok(Array.isArray(p1.categories_tags));
+  assert.ok(apiMem.has('sahipick.cache.8901234567890'));
+});
+
+(async () => {
+  for (const [name, fn] of asyncTests) {
+    await fn();
+    passed++;
+    console.log(`PASS: ${name}`);
+  }
+  console.log(`\nALL ${passed} CORE TESTS PASSED`);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -217,30 +217,62 @@
     return `<div class="card"><h3>Good to know</h3><ul class="tags">${t.map(([k, x]) => `<li class="tag ${k}">${x}</li>`).join('')}</ul></div>`;
   };
 
-  /* ML card: Nutri-Score and NOVA estimated by the trained models (js/ml.js) */
-  const mlHTML = (p) => {
-    if (!SP.mlReady) return '';
-    const h = SP.mlHealth(p), n = SP.mlNova(p);
-    if (!h && !n) return '';
-    const official = (p.nutriscore_grade || '').toUpperCase();
-    let hh = '';
-    if (h) {
-      const why = h.drivers.map((d) => `<li class="${d.pts > 0 ? 'bad' : 'good'}">${icon(d.pts > 0 ? 'alert' : 'check')}<span>${d.pts > 0 ? 'Pushes the grade down' : 'Helps the grade'}: ${esc(d.label)} <b>${d.pts > 0 ? '+' : ''}${format(d.pts, 1)} pts</b></span></li>`).join('');
-      hh = `<div class="ml-row"><span class="ml-grade g-${h.grade.toLowerCase()}">${h.grade}</span>
-        <div><p class="ml-title">Estimated Nutri-Score ${h.grade} <span class="muted">(${format(h.points, 1)} points, lower is better)</span></p>
-        <p class="muted">${/^[A-E]$/.test(official) ? `Official label on file: <b>${official}</b>.` : 'No official label on file, so this is our model’s estimate.'}</p></div></div>
-        ${why ? `<ul class="reasons ml-why">${why}</ul>` : ''}`;
-    }
-    let nn = '';
+  /* Smart card: deterministic Nutri-Score 2023 + lazy-loaded NOVA ML + ingredient markers */
+  const novaBodyHTML = (p) => {
+    if (p.fresh) return '';
+    const ing = SP.analyzeIngredients ? SP.analyzeIngredients(p) : { hasText: false, markers: [] };
+    const n = SP.mlReady ? SP.mlNova(p) : null;
+    const official4 = Number(p.nova_group);
+    let html = '';
+
     if (n) {
       const pct = Math.round(n.conf * 100);
-      const official4 = Number(p.nova_group);
-      nn = `<div class="ml-row"><span class="ml-grade nova-${n.group}">${n.group}</span>
+      html += `<div class="ml-row"><span class="ml-grade nova-${n.group}">${n.group}</span>
         <div><p class="ml-title">Processing level: ${n.conf < 0.75 ? 'leaning' : ''} NOVA ${n.group} <span class="muted">(${pct}% confident${n.conf < 0.75 ? ', so check the ingredients' : ''})</span></p>
-        <p class="muted">${SP.NOVA_TEXT[n.group]}.${official4 ? ` Official group on file: <b>${official4}</b>.` : ''}${n.noAdditiveInfo ? ' Additive count was missing, so this leans on the category and nutrients.' : ''}</p></div></div>`;
+        <p class="muted">${SP.NOVA_TEXT[n.group]}.${official4 ? ` Official group on file: <b>${official4}</b>.` : ''}${n.noAdditiveInfo ? ' Additive count was missing, so this leans on category and nutrients.' : ''}</p></div></div>`;
+      if (n.textWarning) {
+        html += `<p class="ml-warn">${icon('alert')}<span>Ingredients show ultra-processed markers, even though the category model guessed lower. Check the pack.</span></p>`;
+      }
+    } else if (official4) {
+      html += `<div class="ml-row"><span class="ml-grade nova-${official4}">${official4}</span>
+        <div><p class="ml-title">Processing level: NOVA ${official4} <span class="muted">(official on file)</span></p>
+        <p class="muted">${SP.NOVA_TEXT[official4]}.</p></div></div>`;
+    } else if (!SP.mlReady) {
+      html += `<p class="muted ml-loading"><span class="spinner" aria-hidden="true"></span> Loading processing-level model…</p>`;
     }
-    return `<div class="card ml-card"><h3>Smart estimate <span class="mini in">ML</span></h3>${hh}${nn}
-      <p class="foot">Two small gradient-boosted models trained on Open Food Facts products (Swiss snapshot) run in your browser. Estimates, not official labels. <a href="#/about">How it works</a></p></div>`;
+
+    if (ing.markers.length) {
+      html += `<div class="markers"><p class="markers-title">Ingredient markers found</p>
+        <ul class="tags">${ing.markers.map((m) => `<li class="tag warn">${esc(m)}</li>`).join('')}</ul></div>`;
+    } else if (ing.hasText) {
+      html += `<p class="foot">No common ultra-processed markers (emulsifiers, INS codes, artificial flavours) spotted in the ingredients text.</p>`;
+    }
+    return html;
+  };
+
+  const smartCardHTML = (p) => {
+    const ns = SP.calcNutriScore ? SP.calcNutriScore(p) : null;
+    const official = (p.nutriscore_grade || '').toUpperCase();
+    const novaHtml = novaBodyHTML(p);
+    if (!ns && !novaHtml) return '';
+
+    let nsHtml = '';
+    if (ns) {
+      const why = ns.drivers.map((d) => `<li class="${d.pts > 0 ? 'bad' : 'good'}">${icon(d.pts > 0 ? 'alert' : 'check')}<span>${d.pts > 0 ? 'Pushes the grade down' : 'Helps the grade'}: ${esc(d.label)} <b>${d.pts > 0 ? '+' : ''}${d.pts} pt${Math.abs(d.pts) === 1 ? '' : 's'}</b></span></li>`).join('');
+      const notes = [];
+      if (ns.missingFvl) notes.push('fruit/veg % missing (assumed 0%)');
+      if (ns.proteinCapped) notes.push('protein capped (negative points ≥ 11)');
+      if (ns.hasNns) notes.push('includes +4 sweetener penalty');
+      nsHtml = `<div class="ml-row"><span class="ml-grade g-${ns.grade.toLowerCase()}">${ns.grade}</span>
+        <div><p class="ml-title">Calculated Nutri-Score ${ns.grade} <span class="muted">(${ns.points} points, exact 2023 formula · lower is better)</span></p>
+        <p class="muted">${/^[A-E]$/.test(official) ? `Official label on file: <b>${official}</b>.` : 'No official label on file — computed directly from nutrition values.'}${notes.length ? ` Note: ${notes.join('; ')}.` : ''}</p></div></div>
+        ${why ? `<ul class="reasons ml-why">${why}</ul>` : ''}`;
+    }
+
+    return `<div class="card ml-card"><h3>Smart estimate <span class="mini in">Formula + ML</span></h3>
+      ${nsHtml}
+      ${p.fresh ? '' : `<div id="nova-slot">${novaHtml}</div>`}
+      <p class="foot">Nutri-Score uses the exact 2023 arithmetic formula. Processing level (NOVA) uses a lazy-loaded gradient-boosted model trained on Open Food Facts (Swiss snapshot) plus ingredient marker checks. <a href="#/about">How it works</a></p></div>`;
   };
 
   function productHTML(p, profile) {
@@ -294,7 +326,7 @@
           </div>
           <div class="score">${nutriScoreHTML(grade)}</div>
         </div>
-        ${mlHTML(p)}
+        ${smartCardHTML(p)}
         ${highlightsHTML(v, lv, p)}
         <div class="card"><h3>At a glance, per 100 g</h3><div class="macros">
           <div class="macro kcal"><b>${format(v.kcal, 0)}<small>kcal</small></b><span class="lbl">Calories</span></div>
@@ -351,6 +383,12 @@
         SP.addToBasket(p);
         $('#add-basket').innerHTML = `${icon('check')} Added. <span class="u">Add another</span>`;
       };
+      if (!p.fresh && SP.ensureModels && !SP.mlReady) {
+        SP.ensureModels().then(() => {
+          const slot = $('#nova-slot');
+          if (isCurrent() && slot) slot.innerHTML = novaBodyHTML(p);
+        });
+      }
       SP.findAlternatives(p, profile).then((list) => {
         if (isCurrent() && $('#alts')) $('#alts').innerHTML = '<h3>Healthier swaps</h3>' + altsHTML(list, p);
       }).catch(() => {
@@ -376,7 +414,7 @@
         <div class="card"><h3>The Sahi score (0–100)</h3><p>Starts at 100. Sugar, saturated fat, salt, calories and fat take points away; protein and fibre add some back. Ultra-processed foods lose 10. Your goals make the matching nutrient count more. 70+ is a good pick, 50–69 is okay now and then, below 50 is better limited.</p></div>
         <div class="card"><h3>Low / Medium / High (India)</h3><p>Uses the ICMR-NIN <i>Dietary Guidelines for Indians 2024</i> reference values that FSSAI’s front-of-pack proposal is based on: for 100 g of solid food, 250 kcal, 4.2 g added fat, 3 g added sugar and 625 mg salt; for 100 ml of drinks, 70 kcal, 1.5 g, 2 g and 175 mg. Where a pack only lists total sugar or fat, we use the guideline’s energy-share limits (total sugar ≤10%, total fat ≤30% of energy).</p></div>
         <div class="card"><h3>Is this the FSSAI rule?</h3><p>Not yet. FSSAI’s red-hexagon warning labels are still a proposal that the Supreme Court is examining (as of late 2026), so there’s no final legal threshold. We show them as “reference values, not an official label” and you can switch to the UK scale in your profile.</p></div>
-        <div class="card"><h3>The smart estimate (machine learning)</h3><p>Two small models trained on about 42,000 (health) and 28,000 (processing level) Open Food Facts products. One predicts Nutri-Score points from nutrients, the other predicts the NOVA group from the food category, additive count and nutrients. They run in your browser, so nothing you search is sent anywhere for prediction. On held-out products the health model lands within one grade 98.7% of the time, and the NOVA model is right 84% of the time (against 57% for always guessing “ultra-processed”). The training data is Swiss, so treat Indian products as an estimate. The Sahi score itself stays rule-based so you can see exactly why it moved.</p></div>
+        <div class="card"><h3>Smart estimate (Nutri-Score + NOVA ML)</h3><p>Nutri-Score is calculated with the <b>exact 2023 arithmetic formula</b> directly from nutrients (zero approximation error, 0 KB of weights). Processing level (NOVA 1–4) uses a gradient-boosted classifier trained on ~28,000 Open Food Facts products (Swiss snapshot), lazy-loaded only on product pages so the home page stays fast. When ingredients text is available, we also scan for Indian <code>INS</code>/<code>E</code> additive codes, emulsifiers, maltodextrin, artificial flavours/colours, and sweeteners to flag ultra-processed items even if <code>additives_n</code> is missing.</p></div>
         <div class="card"><h3>Nutri-Score</h3><p>A European A–E grade. Many Indian products don’t have one, so it’s shown when available but isn’t used in the Sahi score.</p></div>
         <div class="card"><h3>Fresh and loose foods</h3><p>Fruit, vegetables, dal and similar have no barcode. We include a short list of typical values per 100 g, marked approximate. For exact Indian values see the IFCT 2017 tables.</p></div>
         <div class="card"><h3>Personal, but not medical</h3><p>Goals and allergy settings stay in this browser. They tune the rating but are not medical advice. If you have diabetes, an allergy or any condition, follow your doctor or dietitian.</p></div>

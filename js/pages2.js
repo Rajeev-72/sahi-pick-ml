@@ -266,7 +266,7 @@
       if (ok) SP.go('/');
       else $('#saved').textContent = 'Couldn’t save. Your browser may be blocking storage.';
     };
-    $('#reset').onclick = () => { SP.clearProfile(); SP.go('/profile'); location.reload(); };
+    $('#reset').onclick = () => { SP.clearProfile(); location.reload(); };
     return { title: 'My profile', nav: 'profile' };
   });
 
@@ -294,6 +294,7 @@
         } catch (err) {
           rows.push(`<tr class="miss"><td>${esc(codes[i])}</td><td colspan="2">Not found</td><td><a target="_blank" rel="noopener" href="https://world.openfoodfacts.org/cgi/product.pl?type=add&code=${esc(codes[i])}">Add it</a></td></tr>`);
         }
+        if (i < codes.length - 1) await new Promise((r) => setTimeout(r, 250));
       }
       out.innerHTML = `<div class="card"><h3>${found} of ${codes.length} found</h3>
         <p>${complete} have all the key nutrition values · ${india} are tagged as sold in India.</p>
