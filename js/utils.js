@@ -59,14 +59,16 @@ window.SP = window.SP || {};
       ${lead ? `<p class="lead">${lead}</p>` : ''}
     </header>`;
 
-  // "500 g", "1 kg", "250 ml", "1.5 L"  →  grams (ml treated as g). null if unknown.
+  // "500 g", "1 kg", "250 ml", "1.5 L", "4 x 50 g"  →  grams (ml treated as g). null if unknown.
   SP.parseQuantity = (q) => {
     if (!q) return null;
-    const m = String(q).toLowerCase().replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|litre|liter|ml)\b/);
+    const s = String(q).toLowerCase().replace(',', '.');
+    const m = s.match(/(?:(\d+)\s*[x×*]\s*)?(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|litre|liter|ml)\b/);
     if (!m) return null;
-    const n = parseFloat(m[1]);
-    const u = m[2];
-    if (u === 'kg' || u === 'l' || u === 'ltr' || u === 'litre' || u === 'liter') return n * 1000;
-    return n;
+    const count = m[1] ? parseInt(m[1], 10) : 1;
+    const n = parseFloat(m[2]);
+    const u = m[3];
+    const perPack = (u === 'kg' || u === 'l' || u === 'ltr' || u === 'litre' || u === 'liter') ? n * 1000 : n;
+    return count * perPack;
   };
 })();

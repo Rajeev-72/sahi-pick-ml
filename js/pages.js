@@ -273,6 +273,7 @@
     const scaleNote = profile.scale === 'india'
       ? 'Low / Medium / High uses ICMR-NIN 2024 reference values (the basis of FSSAI’s front-of-pack proposal). Not an official FSSAI label.'
       : 'Low / Medium / High follows the UK traffic-light scale.';
+    const sugarOnAdded = v.added !== null && profile.scale !== 'uk';
     const inBasket = SP.inBasket(p.code);
 
     return `${demoNote()}
@@ -314,8 +315,8 @@
         ${factsRow({ label: 'Sodium', value: v.sodium, unit: ' mg', ref: DAILY.sodium, level: lv.sodium })}
         ${factsRow({ label: 'Total carbohydrate', value: v.carbs, unit: ' g', ref: DAILY.carbs })}
         ${factsRow({ label: 'Dietary fibre', value: v.fiber, unit: ' g', ref: DAILY.fiber, sub: true })}
-        ${factsRow({ label: 'Total sugars', value: v.sugar, unit: ' g', ref: DAILY.sugar, level: lv.sugar, sub: true })}
-        ${v.added !== null ? factsRow({ label: 'Added sugars', value: v.added, unit: ' g', sub: true }) : ''}
+        ${factsRow({ label: 'Total sugars', value: v.sugar, unit: ' g', ref: DAILY.sugar, level: sugarOnAdded ? '' : lv.sugar, sub: true })}
+        ${v.added !== null ? factsRow({ label: 'Added sugars', value: v.added, unit: ' g', level: sugarOnAdded ? lv.sugar : '', sub: true }) : ''}
         ${factsRow({ label: 'Protein', value: v.protein, unit: ' g', ref: DAILY.protein })}
         <p class="foot">*Rounded guide for a 2,000 kcal day (salt 5 g, sugar 25 g are WHO / ICMR-NIN limits). ${scaleNote} “—” means no data.</p>
         ${sugarNote}

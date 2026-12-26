@@ -23,6 +23,7 @@ Two small models run **in the browser** (no server, no ML library) and show up a
 Both are gradient-boosted trees (scikit-learn), exported to `js/model-data.js` and evaluated by `js/ml.js`.
 Train them yourself: `pip install -r ml/requirements.txt && python ml/train.py path/to/off_ch.parquet` (writes `js/model-data.js` and `ml/metrics.json`).
 `node tests/ml-parity.js` proves the JavaScript gives the same predictions as scikit-learn.
+`node tests/core.test.js` runs unit tests for quantity parsing, rating logic, allergens, fresh foods, and browser storage.
 
 **Honest limits:** trained on a Swiss Open Food Facts snapshot (~42k products with Nutri-Score, ~28k with NOVA), so Indian foods are out-of-distribution. There is no ingredients text in that data, so NOVA relies on category and additive count and is less sure for plain foods (the card says "leaning" below 75% confidence). The health model learns the Nutri-Score formula from data; it is not an independent measure of healthiness. The Sahi score stays rule-based on purpose.
 Next step: retrain on Indian-tagged products and add an ingredients-text feature.

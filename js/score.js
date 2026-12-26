@@ -62,7 +62,11 @@
 
   /* ---------- Allergens ---------- */
   SP.ALLERGENS = [
-    { id: 'milk', label: 'Milk', tags: ['en:milk'], kw: ['milk', 'dairy', 'whey', 'casein', 'lactose', 'butter', 'ghee', 'paneer', 'curd', 'cream', 'cheese', 'khoa', 'mawa'] },
+    {
+      id: 'milk', label: 'Milk', tags: ['en:milk'],
+      kw: ['milk', 'buttermilk', 'dairy', 'whey', 'casein', 'lactose', 'butter', 'ghee', 'paneer', 'curd', 'cream', 'cheese', 'khoa', 'mawa'],
+      exclude: /\b(?:peanut|cocoa|shea|almond|cashew|nut|sunflower|hazelnut)\s+butter\b|\b(?:coconut|soy|soya|almond|oat|rice|cashew|hemp)\s+milk\b|\bcream\s+of\s+tartar\b|\bbutternut\b/gi,
+    },
     { id: 'gluten', label: 'Gluten (wheat, barley, rye)', tags: ['en:gluten'], kw: ['wheat', 'gluten', 'barley', 'rye', 'maida', 'atta', 'semolina', 'suji', 'rava', 'malt'] },
     { id: 'peanuts', label: 'Peanuts', tags: ['en:peanuts'], kw: ['peanut', 'groundnut', 'moongfali'] },
     { id: 'nuts', label: 'Tree nuts', tags: ['en:nuts'], kw: ['almond', 'cashew', 'walnut', 'pistachio', 'hazelnut', 'pecan', 'tree nut', 'badam', 'kaju'] },
@@ -70,7 +74,7 @@
     { id: 'eggs', label: 'Eggs', tags: ['en:eggs'], kw: ['egg', 'albumen'] },
     { id: 'fish', label: 'Fish', tags: ['en:fish'], kw: ['fish', 'anchovy'] },
     { id: 'shellfish', label: 'Shellfish', tags: ['en:crustaceans', 'en:molluscs'], kw: ['prawn', 'shrimp', 'crab', 'lobster', 'squid'] },
-    { id: 'sesame', label: 'Sesame', tags: ['en:sesame-seeds'], kw: ['sesame', 'gingelly', 'til '] },
+    { id: 'sesame', label: 'Sesame', tags: ['en:sesame-seeds'], kw: ['sesame', 'gingelly', 'til'] },
     { id: 'mustard', label: 'Mustard', tags: ['en:mustard'], kw: ['mustard', 'sarson'] },
   ];
 
@@ -78,15 +82,16 @@
   SP.allergenCheck = (p, profile) => {
     const mine = SP.ALLERGENS.filter((a) => (profile.allergens || []).includes(a.id));
     const own = (p.allergens_tags || []), traces = (p.traces_tags || []);
-    const text = ' ' + String(p.ingredients_text || '').toLowerCase() + ' ';
+    const text = String(p.ingredients_text || '').toLowerCase();
     const contains = [], may = [];
     mine.forEach((a) => {
       const inTags = a.tags.some((t) => own.includes(t));
-      const inText = a.kw.some((k) => new RegExp('\\b' + k.trim() + (k.endsWith(' ') ? '\\b' : ''), 'i').test(text));
+      const haystack = a.exclude ? text.replace(a.exclude, ' ') : text;
+      const inText = a.kw.some((k) => new RegExp('\\b' + k.trim() + '(?:s|es)?\\b', 'i').test(haystack));
       if (inTags || inText) contains.push(a.label);
       else if (a.tags.some((t) => traces.includes(t))) may.push(a.label);
     });
-    const unknown = !own.length && !traces.length && !String(p.ingredients_text || '').trim();
+    const unknown = !own.length && !traces.length && !text.trim();
     return { contains, may, unknown, checked: mine.length > 0 };
   };
 
@@ -120,7 +125,7 @@
     };
 
     const comps = [
-      { key: 'sugar',   label: 'sugar',          unit: 'g',   value: sugarVal, pts: -W.sugar * s(sugarVal, liquid ? 10 : 25) },
+      { key: 'sugar',   label: v.added !== null ? 'added sugar' : 'sugar', unit: 'g', value: sugarVal, pts: -W.sugar * s(sugarVal, liquid ? 10 : 25) },
       { key: 'sat',     label: 'saturated fat',  unit: 'g',   value: satVal,   pts: -W.sat * s(satVal, 8) },
       { key: 'sodium',  label: 'salt',           unit: 'mg',  value: v.sodium, pts: -W.salt * s(v.sodium, liquid ? 200 : 900), shown: v.sodium },
       { key: 'kcal',    label: 'calories',       unit: 'kcal', value: v.kcal,  pts: -W.kcal * s(v.kcal, liquid ? 120 : 500) },
@@ -148,7 +153,7 @@
     sorted.slice(0, 4).forEach((c) => {
       const good = c.pts > 0;
       let t;
-      if (c.key === 'sugar') t = `${good ? 'Low' : 'High'} in sugar (${f(c.value)} g per 100 g)`;
+      if (c.key === 'sugar') t = `${good ? 'Low' : 'High'} in ${c.label} (${f(c.value)} g per 100 g)`;
       else if (c.key === 'sat') t = `${good ? 'Low' : 'High'} in saturated fat (${f(c.value)} g)`;
       else if (c.key === 'sodium') t = `${good ? 'Low' : 'High'} in salt (${f(c.value, 0)} mg sodium)`;
       else if (c.key === 'kcal') t = `${good ? 'Light' : 'Energy-dense'}: ${f(c.value, 0)} kcal per 100 g`;
